@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.view.Gravity
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -50,12 +51,30 @@ class MainActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(header)
+            addView(fdroidButton())
             addView(list)
         })
     }
 
     private var pendingApp: AppItem? = null
     private var pendingKind = "data"
+
+    /** Opens F-Droid if it's installed, otherwise the F-Droid website to download it. */
+    private fun fdroidButton() = Button(this).apply {
+        text = "Open F-Droid"
+        setOnClickListener {
+            val launch = packageManager.getLaunchIntentForPackage("org.fdroid.fdroid")
+            try {
+                if (launch != null) startActivity(launch)
+                else {
+                    toast("F-Droid isn't installed - opening f-droid.org")
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/")))
+                }
+            } catch (e: Exception) {
+                toast("Couldn't open: ${e.message}")
+            }
+        }
+    }
 
     private fun confirmBackup(app: AppItem) {
         val options = arrayOf(
