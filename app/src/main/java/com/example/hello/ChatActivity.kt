@@ -1,7 +1,6 @@
 package com.example.hello
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,22 +13,16 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Chat screen for an AI companion that talks to a model through OpenRouter. */
-class CompanionActivity : Activity() {
+/** Chat with one character. The conversation is saved on the phone. */
+class ChatActivity : Activity() {
 
-    private val violet = Color.parseColor("#7C4DFF")
-    private val cyan = Color.parseColor("#00E5FF")
-    private val card = Color.parseColor("#1B2038")
-    private val textMain = Color.parseColor("#EAF0FF")
-    private val textDim = Color.parseColor("#8A94B8")
-
-    private val history = mutableListOf<Pair<String, String>>() // role to content
+    private lateinit var character: Character
+    private lateinit var history: MutableList<Pair<String, String>>
     private lateinit var chat: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var input: EditText
@@ -37,64 +30,66 @@ class CompanionActivity : Activity() {
     private var busy = false
 
     private val prefs by lazy { getSharedPreferences("companion", MODE_PRIVATE) }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun rounded(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
-        if (stroke != null) setStroke(dp(1), stroke)
-    }
+    private fun dp(v: Int) = Neon.dp(this, v)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val id = intent.getStringExtra("id")
+        character = Store.characters(this).firstOrNull { it.id == id } ?: run { finish(); return }
+        history = Store.history(this, character.id)
 
-        val title = TextView(this).apply {
-            text = "COMPANION"
-            textSize = 24f
-            typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
-            letterSpacing = 0.12f
-            setTextColor(cyan)
-            setShadowLayer(20f, 0f, 0f, cyan)
+        val back = TextView(this).apply {
+            text = "‹"
+            textSize = 34f
+            setTextColor(Neon.cyan)
+            setPadding(0, 0, dp(12), dp(4))
+            setOnClickListener { finish() }
         }
-        fun small(label: String, click: () -> Unit) = Button(this).apply {
-            text = label
+        val names = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@ChatActivity).apply {
+                text = character.name; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Neon.textMain)
+            })
+            addView(TextView(this@ChatActivity).apply {
+                text = character.tagline; textSize = 12f; setTextColor(Neon.textDim); maxLines = 1
+            })
+        }
+        val restart = Button(this).apply {
+            text = "Restart"
             isAllCaps = false
             textSize = 13f
-            setTextColor(textMain)
-            background = rounded(Color.parseColor("#262D4D"), 12, violet)
+            setTextColor(Neon.textMain)
+            background = Neon.rounded(this@ChatActivity, Color.parseColor("#262D4D"), 12, Neon.violet)
             minWidth = 0; minimumWidth = 0
-            setOnClickListener { click() }
+            setOnClickListener { restartChat() }
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(small("Clear") { clearChat() }, LinearLayout.LayoutParams(-2, dp(40)).apply { marginEnd = dp(8) })
-            addView(small("Settings") { showSettings() }, LinearLayout.LayoutParams(-2, dp(40)))
+            addView(back)
+            addView(Neon.avatar(this@ChatActivity, character.name, character.color, 44))
+            addView(names, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            addView(restart, LinearLayout.LayoutParams(-2, dp(40)))
         }
 
         chat = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(chat)
-        }
+        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(chat) }
 
         input = EditText(this).apply {
-            hint = "Message your companion…"
-            setHintTextColor(textDim)
-            setTextColor(textMain)
+            hint = "Message ${character.name}…"
+            setHintTextColor(Neon.textDim)
+            setTextColor(Neon.textMain)
             textSize = 16f
             maxLines = 4
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            background = rounded(card, 16, violet)
+            background = Neon.rounded(this@ChatActivity, Neon.card, 16, Neon.violet)
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         send = Button(this).apply {
             text = "SEND"
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(violet, cyan))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Neon.violet, Neon.cyan))
                 .apply { cornerRadius = dp(16).toFloat() }
             setOnClickListener { sendMessage() }
         }
@@ -108,39 +103,38 @@ class CompanionActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            setPadding(dp(16), dp(16), dp(16), dp(8))
+            setPadding(dp(16), dp(12), dp(16), dp(8))
             addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(inputRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         })
 
-        greet()
-        if (prefs.getString("key", "").isNullOrEmpty()) {
-            addBubble("To start chatting, tap Settings and paste your OpenRouter API key.", user = false)
+        if (history.isEmpty()) {
+            history.add("assistant" to character.greeting)
+            Store.saveHistory(this, character.id, history)
         }
+        history.forEach { (role, text) -> addBubble(text, role == "user") }
     }
 
-    private fun greet() {
-        addBubble("Hi! I'm your companion. Ask me anything, or just talk.", user = false)
-    }
-
-    private fun clearChat() {
+    private fun restartChat() {
         history.clear()
+        history.add("assistant" to character.greeting)
+        Store.saveHistory(this, character.id, history)
         chat.removeAllViews()
-        greet()
+        addBubble(character.greeting, user = false)
     }
 
     private fun addBubble(text: String, user: Boolean): TextView {
         val tv = TextView(this).apply {
             this.text = text
             textSize = 16f
-            setTextColor(textMain)
+            setTextColor(Neon.textMain)
             setTextIsSelectable(true)
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = if (user)
-                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(violet, Color.parseColor("#4F6BFF")))
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Neon.violet, Color.parseColor("#4F6BFF")))
                     .apply { cornerRadius = dp(18).toFloat() }
-            else rounded(card, 18, Color.parseColor("#2A3158"))
+            else Neon.rounded(this@ChatActivity, Neon.card, 18, Neon.border)
             maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
         }
         chat.addView(tv, LinearLayout.LayoutParams(-2, -2).apply {
@@ -155,24 +149,27 @@ class CompanionActivity : Activity() {
         val text = input.text.toString().trim()
         if (text.isEmpty() || busy) return
         val key = prefs.getString("key", "") ?: ""
-        if (key.isEmpty()) { showSettings(); return }
-
+        if (key.isEmpty()) {
+            addBubble("(Add your OpenRouter key first: go back and tap Settings.)", user = false)
+            return
+        }
         input.text.clear()
         addBubble(text, user = true)
         history.add("user" to text)
-        val thinking = addBubble("…", user = false).apply { setTextColor(textDim) }
+        val typing = addBubble("${character.name} is typing…", user = false).apply { setTextColor(Neon.textDim) }
         setBusy(true)
 
-        val model = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        val model = prefs.getString("model", Neon.DEFAULT_MODEL) ?: Neon.DEFAULT_MODEL
         Thread {
             val result = try { Result.success(callApi(key, model)) } catch (e: Exception) { Result.failure(e) }
             runOnUiThread {
-                chat.removeView(thinking)
+                chat.removeView(typing)
                 result.onSuccess { reply ->
                     history.add("assistant" to reply)
+                    Store.saveHistory(this, character.id, history)
                     addBubble(reply, user = false)
                 }.onFailure { e ->
-                    history.removeLastOrNull() // let the user retry the same message
+                    history.removeLastOrNull() // lets you send the same message again
                     addBubble(e.message ?: "Something went wrong.", user = false)
                 }
                 setBusy(false)
@@ -186,9 +183,16 @@ class CompanionActivity : Activity() {
         send.alpha = if (b) 0.5f else 1f
     }
 
+    private fun systemPrompt() =
+        "You are ${character.name}, a character in a role-play chat. ${character.personality}\n\n" +
+        "Stay in character at all times and reply the way ${character.name} would. Write natural, conversational " +
+        "messages of one to three short paragraphs. You may use *actions* in asterisks sparingly. " +
+        "Don't mention being an AI unless the user sincerely asks. Keep the conversation friendly and " +
+        "suitable for a general audience: no explicit sexual content, and no help with anything harmful."
+
     private fun callApi(key: String, model: String): String {
-        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-        history.takeLast(20).forEach { (role, content) ->
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt()))
+        history.takeLast(30).forEach { (role, content) ->
             messages.put(JSONObject().put("role", role).put("content", content))
         }
         val body = JSONObject().put("model", model).put("messages", messages).toString()
@@ -209,9 +213,9 @@ class CompanionActivity : Activity() {
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code !in 200..299) throw RuntimeException(friendlyError(code, text))
 
-            val json = JSONObject(text)
-            val content = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
-            if (content.isNullOrBlank()) throw RuntimeException("The model sent an empty reply. Try again.")
+            val content = JSONObject(text).optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content")
+            if (content.isNullOrBlank()) throw RuntimeException("No reply came back. Try sending again.")
             return content.trim()
         } finally {
             conn.disconnect()
@@ -223,57 +227,9 @@ class CompanionActivity : Activity() {
         return when (code) {
             401 -> "OpenRouter rejected the key. Check it in Settings."
             402 -> "That model needs credits. Pick a free model in Settings."
-            404 -> "That model isn't available. Try \"$DEFAULT_MODEL\" in Settings."
+            404 -> "That model isn't available. Try \"${Neon.DEFAULT_MODEL}\" in Settings."
             429 -> "Free models are rate-limited. Wait a minute and try again."
             else -> "Error $code" + (detail?.let { ": ${it.take(200)}" } ?: "")
         }
-    }
-
-    private fun showSettings() {
-        val keyBox = EditText(this).apply {
-            hint = if (prefs.getString("key", "").isNullOrEmpty()) "OpenRouter API key" else "Key saved - leave blank to keep it"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine()
-        }
-        val modelBox = EditText(this).apply {
-            hint = DEFAULT_MODEL
-            setText(prefs.getString("model", DEFAULT_MODEL))
-            setSingleLine()
-        }
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(8), dp(24), 0)
-            addView(TextView(this@CompanionActivity).apply { text = "API key (from openrouter.ai)" })
-            addView(keyBox)
-            addView(TextView(this@CompanionActivity).apply { text = "Model"; setPadding(0, dp(12), 0, 0) })
-            addView(modelBox)
-            addView(TextView(this@CompanionActivity).apply {
-                text = "\"$DEFAULT_MODEL\" picks a free model automatically. Your key is stored only on this phone."
-                textSize = 12f
-                setPadding(0, dp(10), 0, 0)
-            })
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Companion settings")
-            .setView(form)
-            .setPositiveButton("Save") { _, _ ->
-                val edit = prefs.edit()
-                val k = keyBox.text.toString().trim()
-                if (k.isNotEmpty()) edit.putString("key", k)
-                edit.putString("model", modelBox.text.toString().trim().ifEmpty { DEFAULT_MODEL })
-                edit.apply()
-                Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    companion object {
-        const val DEFAULT_MODEL = "openrouter/free"
-        const val SYSTEM_PROMPT =
-            "You are a friendly, upbeat personal companion living inside the user's phone app. " +
-            "Help with everyday things: questions, planning, writing, ideas, or just chatting. " +
-            "Keep replies short and easy to read on a phone unless the user asks for detail. " +
-            "If you're not sure about something, say so."
     }
 }

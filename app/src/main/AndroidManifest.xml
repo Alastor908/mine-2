@@ -17,8 +17,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".CharactersActivity" android:exported="false" />
         <activity
-            android:name=".CompanionActivity"
+            android:name=".ChatActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <service android:name=".WallpaperJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />

@@ -234,8 +234,8 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(banner)
-            addView(gradientButton("OPEN AI COMPANION") {
-                startActivity(Intent(this@MainActivity, CompanionActivity::class.java))
+            addView(gradientButton("AI CHARACTERS") {
+                startActivity(Intent(this@MainActivity, CharactersActivity::class.java))
             }, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
             addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
             addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
