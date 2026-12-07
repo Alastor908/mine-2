@@ -7,7 +7,12 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.Bitmap
+import android.graphics.Outline
 import android.net.Uri
+import android.view.ViewOutlineProvider
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -139,12 +144,37 @@ class MainActivity : Activity() {
         }
 
         val wallpaperText = TextView(this).apply {
-            text = "Pick a photo and set it as your home screen, lock screen, or both."
+            text = "Tap a design, or pick your own photo. You choose home screen, lock screen, or both."
             setTextColor(textDim)
             setPadding(0, dp(8), 0, dp(12))
         }
         val wallpaperBtn = gradientButton("CHOOSE WALLPAPER") {
             startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 1)
+        }
+
+        val thumbs = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(this@MainActivity).apply {
+                WallpaperArt.names.forEachIndexed { i, name ->
+                    val tw = dp(96); val th = dp(170)
+                    val bmp = WallpaperArt.render(i, tw, th)
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        addView(ImageView(this@MainActivity).apply {
+                            setImageBitmap(bmp)
+                            outlineProvider = object : ViewOutlineProvider() {
+                                override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(14).toFloat())
+                            }
+                            clipToOutline = true
+                        }, LinearLayout.LayoutParams(tw, th))
+                        addView(TextView(this@MainActivity).apply {
+                            text = name; textSize = 12f; setTextColor(textDim); setPadding(0, dp(4), 0, 0)
+                        })
+                        setOnClickListener { applyArt(i) }
+                    }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) })
+                }
+            })
         }
 
         val content = LinearLayout(this).apply {
@@ -157,8 +187,8 @@ class MainActivity : Activity() {
                 setTextColor(textDim)
                 setPadding(0, dp(8), 0, 0)
             }))
-            addView(section("WALLPAPER", wallpaperText, wallpaperBtn.also {
-                it.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+            addView(section("WALLPAPER", wallpaperText, thumbs, wallpaperBtn.also {
+                it.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) }
             }))
         }
 
@@ -208,6 +238,21 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode != 1 || resultCode != RESULT_OK || uri == null) return
+        chooseTarget { flags ->
+            contentResolver.openInputStream(uri)!!.use { WallpaperManager.getInstance(this).setStream(it, null, true, flags) }
+        }
+    }
+
+    /** Renders a built-in design at full screen size and sets it as the wallpaper. */
+    private fun applyArt(style: Int) {
+        chooseTarget { flags ->
+            val dm = resources.displayMetrics
+            val bmp: Bitmap = WallpaperArt.render(style, dm.widthPixels, dm.heightPixels)
+            WallpaperManager.getInstance(this).setBitmap(bmp, null, true, flags)
+        }
+    }
+
+    private fun chooseTarget(apply: (Int) -> Unit) {
         AlertDialog.Builder(this)
             .setTitle("Set wallpaper on")
             .setItems(arrayOf("Home screen", "Lock screen", "Both")) { _, which ->
@@ -218,12 +263,7 @@ class MainActivity : Activity() {
                 }
                 Toast.makeText(this, "Setting wallpaper…", Toast.LENGTH_SHORT).show()
                 Thread {
-                    val msg = try {
-                        contentResolver.openInputStream(uri)!!.use {
-                            WallpaperManager.getInstance(this).setStream(it, null, true, flags)
-                        }
-                        "Wallpaper set"
-                    } catch (e: Exception) { "Couldn't set wallpaper: ${e.message}" }
+                    val msg = try { apply(flags); "Wallpaper set" } catch (e: Exception) { "Couldn't set wallpaper: ${e.message}" }
                     runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
                 }.start()
             }
