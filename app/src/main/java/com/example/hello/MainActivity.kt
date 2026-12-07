@@ -234,9 +234,8 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(banner)
-            addView(gradientButton("AI CHARACTERS") {
-                startActivity(Intent(this@MainActivity, CharactersActivity::class.java))
-            }, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
+            addView(gradientButton("OPEN PS REMOTE PLAY") { openRemotePlay() },
+                LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
             addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
             addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
             addView(section("AUTO-CHANGE", autoSwitch, gap(intervalBtn), gap(targetBtn), onlyPics, gap(changeNow)))
@@ -278,6 +277,22 @@ class MainActivity : Activity() {
         val t = Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 30_000)
         timeoutLabel.text = "Turns off after " + if (t < 60_000) "${t / 1000} seconds" else "${t / 60_000} minute(s)"
         updating = false
+    }
+
+    /** Opens PlayStation Remote Play, or its Play Store page if it isn't installed. */
+    private fun openRemotePlay() {
+        val pkg = "com.playstation.remoteplay"
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        try {
+            if (launch != null) startActivity(launch)
+            else {
+                Toast.makeText(this, "PS Remote Play isn't installed - opening the Play Store", Toast.LENGTH_LONG).show()
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))) }
+                catch (e: Exception) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))) }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't open it: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun withWrite(block: () -> Unit): Unit? {
