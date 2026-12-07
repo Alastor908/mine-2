@@ -1,22 +1,25 @@
 package com.example.hello
 
-import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
+import android.app.WallpaperManager
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.content.res.ColorStateList
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
-import org.json.JSONArray
+import android.widget.Toast
 
 class MainActivity : Activity() {
 
@@ -26,9 +29,12 @@ class MainActivity : Activity() {
     private val textMain = Color.parseColor("#EAF0FF")
     private val textDim = Color.parseColor("#8A94B8")
 
-    private val notes = mutableListOf<String>()
-    private lateinit var listBox: LinearLayout
-    private lateinit var empty: TextView
+    private lateinit var banner: LinearLayout
+    private lateinit var brightnessLabel: TextView
+    private lateinit var brightnessBar: SeekBar
+    private lateinit var rotateSwitch: Switch
+    private lateinit var timeoutLabel: TextView
+    private var updating = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -38,12 +44,35 @@ class MainActivity : Activity() {
         if (stroke != null) setStroke(dp(1), stroke)
     }
 
+    private fun gradientButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setTextColor(Color.WHITE)
+        typeface = Typeface.DEFAULT_BOLD
+        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(violet, cyan))
+            .apply { cornerRadius = dp(16).toFloat() }
+        elevation = dp(8).toFloat()
+        setOnClickListener { onClick() }
+    }
+
+    private fun section(title: String, vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(card, 18, Color.parseColor("#2A3158"))
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        addView(TextView(this@MainActivity).apply {
+            text = title
+            textSize = 13f
+            letterSpacing = 0.1f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(cyan)
+        })
+        views.forEach { addView(it) }
+    }.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) } }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        load()
 
         val title = TextView(this).apply {
-            text = "NEON NOTES"
+            text = "NEON SCREEN"
             textSize = 30f
             typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
             letterSpacing = 0.12f
@@ -51,113 +80,165 @@ class MainActivity : Activity() {
             setShadowLayer(24f, 0f, 0f, cyan)
         }
         val subtitle = TextView(this).apply {
-            text = "Capture ideas. Glow up your day."
+            text = "Tune your display."
             textSize = 14f
             setTextColor(textDim)
         }
 
-        val input = EditText(this).apply {
-            hint = "Write a note…"
-            setHintTextColor(textDim)
-            setTextColor(textMain)
-            textSize = 16f
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            background = rounded(card, 16, violet)
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.parseColor("#3A2A10"), 18, Color.parseColor("#FFB300"))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            addView(TextView(this@MainActivity).apply {
+                text = "Allow \"Modify system settings\" so this app can change brightness, timeout and rotation."
+                setTextColor(textMain)
+            })
+            addView(gradientButton("GRANT ACCESS") {
+                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
         }
-        val add = Button(this).apply {
-            text = "ADD"
-            isAllCaps = true
-            setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(violet, cyan)).apply {
-                cornerRadius = dp(16).toFloat()
-            }
-            elevation = dp(8).toFloat()
+
+        brightnessLabel = TextView(this).apply { setTextColor(textMain); textSize = 16f; setPadding(0, dp(8), 0, 0) }
+        brightnessBar = SeekBar(this).apply {
+            max = 255
+            progressTintList = ColorStateList.valueOf(cyan)
+            thumbTintList = ColorStateList.valueOf(cyan)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    val v = p.coerceAtLeast(5)
+                    brightnessLabel.text = "Brightness: ${v * 100 / 255}%"
+                    if (fromUser && !updating) withWrite {
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, v)
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
         }
-        val inputRow = LinearLayout(this).apply {
+
+        timeoutLabel = TextView(this).apply { setTextColor(textMain); textSize = 16f; setPadding(0, dp(8), 0, dp(8)) }
+        val presets = listOf("15s" to 15_000, "30s" to 30_000, "1m" to 60_000, "2m" to 120_000, "5m" to 300_000, "10m" to 600_000)
+        val timeoutRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(add, LinearLayout.LayoutParams(dp(84), dp(52)).apply { marginStart = dp(10) })
-        }
-
-        listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        empty = TextView(this).apply {
-            text = "Nothing here yet.\nAdd your first note above."
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setTextColor(textDim)
-            setPadding(0, dp(48), 0, 0)
-        }
-
-        add.setOnClickListener {
-            val t = input.text.toString().trim()
-            if (t.isNotEmpty()) {
-                notes.add(0, t)
-                input.text.clear()
-                save()
-                render(animateFirst = true)
+            presets.forEach { (label, ms) ->
+                addView(Button(this@MainActivity).apply {
+                    text = label
+                    isAllCaps = false
+                    textSize = 13f
+                    setTextColor(textMain)
+                    background = rounded(Color.parseColor("#262D4D"), 12, violet)
+                    minWidth = 0; minimumWidth = 0
+                    setPadding(0, 0, 0, 0)
+                    setOnClickListener { withWrite {
+                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, ms)
+                        refresh()
+                    } }
+                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(4) })
             }
         }
 
-        val root = LinearLayout(this).apply {
+        rotateSwitch = Switch(this).apply {
+            text = "Auto-rotate"
+            textSize = 16f
+            setTextColor(textMain)
+            setPadding(0, dp(8), 0, 0)
+            setOnCheckedChangeListener { _, on ->
+                if (!updating) withWrite {
+                    Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (on) 1 else 0)
+                } ?: run { }
+            }
+        }
+
+        val wallpaperText = TextView(this).apply {
+            text = "Pick a photo and set it as your home screen, lock screen, or both."
+            setTextColor(textDim)
+            setPadding(0, dp(8), 0, dp(12))
+        }
+        val wallpaperBtn = gradientButton("CHOOSE WALLPAPER") {
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 1)
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(banner)
+            addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
+            addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
+            addView(section("ROTATION", rotateSwitch))
+            addView(section("WALLPAPER", wallpaperText, wallpaperBtn.also {
+                it.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
+            }))
+        }
+
+        setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
             setPadding(dp(20), dp(20), dp(20), dp(8))
             addView(title)
             addView(subtitle, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(20) })
-            addView(inputRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
             addView(ScrollView(this@MainActivity).apply {
                 isVerticalScrollBarEnabled = false
-                addView(LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(listBox)
-                    addView(empty, LinearLayout.LayoutParams(-1, -2))
-                })
+                addView(content)
             }, LinearLayout.LayoutParams(-1, 0, 1f))
-        }
-        setContentView(root)
-        render(false)
+        })
     }
 
-    private fun render(animateFirst: Boolean) {
-        listBox.removeAllViews()
-        empty.visibility = if (notes.isEmpty()) View.VISIBLE else View.GONE
-        notes.forEachIndexed { i, text ->
-            val tv = TextView(this).apply {
-                this.text = text
-                textSize = 16f
-                setTextColor(textMain)
-                background = rounded(card, 18, Color.parseColor("#2A3158"))
-                setPadding(dp(18), dp(16), dp(18), dp(16))
-                setOnClickListener { confirmDelete(i) }
-            }
-            listBox.addView(tv, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-            if (animateFirst && i == 0) {
-                tv.alpha = 0f
-                ObjectAnimator.ofFloat(tv, View.ALPHA, 0f, 1f).setDuration(350).start()
-                ObjectAnimator.ofFloat(tv, View.TRANSLATION_Y, -dp(16).toFloat(), 0f).setDuration(350).start()
-            }
+    override fun onResume() {
+        super.onResume()
+        refresh()
+    }
+
+    /** Reads the current system values into the controls. */
+    private fun refresh() {
+        updating = true
+        banner.visibility = if (Settings.System.canWrite(this)) View.GONE else View.VISIBLE
+        val b = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        brightnessBar.progress = b
+        brightnessLabel.text = "Brightness: ${b * 100 / 255}%"
+        val t = Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 30_000)
+        timeoutLabel.text = "Turns off after " + if (t < 60_000) "${t / 1000} seconds" else "${t / 60_000} minute(s)"
+        rotateSwitch.isChecked = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
+        updating = false
+    }
+
+    private fun withWrite(block: () -> Unit): Unit? {
+        if (!Settings.System.canWrite(this)) {
+            Toast.makeText(this, "Grant access first", Toast.LENGTH_SHORT).show()
+            refresh()
+            return null
+        }
+        return try { block() } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't change that: ${e.message}", Toast.LENGTH_LONG).show(); null
         }
     }
 
-    private fun confirmDelete(index: Int) {
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != 1 || resultCode != RESULT_OK || uri == null) return
         AlertDialog.Builder(this)
-            .setMessage("Delete this note?")
-            .setPositiveButton("Delete") { _, _ -> notes.removeAt(index); save(); render(false) }
-            .setNegativeButton("Keep", null)
+            .setTitle("Set wallpaper on")
+            .setItems(arrayOf("Home screen", "Lock screen", "Both")) { _, which ->
+                val flags = when (which) {
+                    0 -> WallpaperManager.FLAG_SYSTEM
+                    1 -> WallpaperManager.FLAG_LOCK
+                    else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                }
+                Toast.makeText(this, "Setting wallpaper…", Toast.LENGTH_SHORT).show()
+                Thread {
+                    val msg = try {
+                        contentResolver.openInputStream(uri)!!.use {
+                            WallpaperManager.getInstance(this).setStream(it, null, true, flags)
+                        }
+                        "Wallpaper set"
+                    } catch (e: Exception) { "Couldn't set wallpaper: ${e.message}" }
+                    runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+                }.start()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
-    }
-
-    private fun save() {
-        getSharedPreferences("notes", Context.MODE_PRIVATE).edit()
-            .putString("items", JSONArray(notes).toString()).apply()
-    }
-
-    private fun load() {
-        val raw = getSharedPreferences("notes", Context.MODE_PRIVATE).getString("items", "[]") ?: "[]"
-        val arr = JSONArray(raw)
-        for (i in 0 until arr.length()) notes.add(arr.getString(i))
     }
 }
