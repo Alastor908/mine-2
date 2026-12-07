@@ -9,8 +9,8 @@ android {
         applicationId = "com.example.hello"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "2.1"
+        versionCode = 8
+        versionName = "2.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

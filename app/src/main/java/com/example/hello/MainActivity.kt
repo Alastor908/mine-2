@@ -17,7 +17,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -32,7 +31,6 @@ class MainActivity : Activity() {
     private lateinit var banner: LinearLayout
     private lateinit var brightnessLabel: TextView
     private lateinit var brightnessBar: SeekBar
-    private lateinit var rotateSwitch: Switch
     private lateinit var timeoutLabel: TextView
     private var updating = false
 
@@ -140,18 +138,6 @@ class MainActivity : Activity() {
             }
         }
 
-        rotateSwitch = Switch(this).apply {
-            text = "Auto-rotate"
-            textSize = 16f
-            setTextColor(textMain)
-            setPadding(0, dp(8), 0, 0)
-            setOnCheckedChangeListener { _, on ->
-                if (!updating) withWrite {
-                    Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (on) 1 else 0)
-                } ?: run { }
-            }
-        }
-
         val wallpaperText = TextView(this).apply {
             text = "Pick a photo and set it as your home screen, lock screen, or both."
             setTextColor(textDim)
@@ -166,7 +152,11 @@ class MainActivity : Activity() {
             addView(banner)
             addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
             addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
-            addView(section("ROTATION", rotateSwitch))
+            addView(section("MUSIC WIDGET", TextView(this@MainActivity).apply {
+                text = "Long-press your home screen, tap Widgets, and add \"Neon Screen\" to control the music playing in the background."
+                setTextColor(textDim)
+                setPadding(0, dp(8), 0, 0)
+            }))
             addView(section("WALLPAPER", wallpaperText, wallpaperBtn.also {
                 it.layoutParams = LinearLayout.LayoutParams(-1, dp(52))
             }))
@@ -199,7 +189,6 @@ class MainActivity : Activity() {
         brightnessLabel.text = "Brightness: ${b * 100 / 255}%"
         val t = Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 30_000)
         timeoutLabel.text = "Turns off after " + if (t < 60_000) "${t / 1000} seconds" else "${t / 60_000} minute(s)"
-        rotateSwitch.isChecked = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
         updating = false
     }
 
