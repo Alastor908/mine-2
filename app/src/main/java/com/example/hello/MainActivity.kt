@@ -3,6 +3,10 @@ package com.example.hello
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.util.zip.ZipFile
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.os.Bundle
@@ -33,7 +37,7 @@ class MainActivity : Activity() {
             .sortedBy { it.label.lowercase() }
 
         val header = TextView(this).apply {
-            text = "Tap an app to back up its APK files to Downloads/AppBackups"
+            text = "Tap an app to back up or browse its files (saved to Downloads/AppBackups)"
             textSize = 16f
             setTextColor(Color.BLACK)
             gravity = Gravity.CENTER
@@ -50,14 +54,134 @@ class MainActivity : Activity() {
         })
     }
 
+    private var pendingApp: AppItem? = null
+    private var pendingKind = "data"
+
     private fun confirmBackup(app: AppItem) {
+        val options = arrayOf(
+            "Back up APK (zip)",
+            "Browse APK files",
+            "Copy Android/data folder",
+            "Copy Android/obb folder"
+        )
         AlertDialog.Builder(this)
             .setTitle(app.label)
-            .setMessage("Save a backup of this app's APK files to Downloads/AppBackups?")
-            .setPositiveButton("Back up") { _, _ -> runBackup(app) }
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> runBackup(app)
+                    1 -> browseApk(app)
+                    2 -> pickFolder(app, "data")
+                    3 -> pickFolder(app, "obb")
+                }
+            }
             .setNegativeButton("Cancel", null)
             .show()
     }
+
+    /** Lists the files inside the APK; tap one to extract it to Downloads. */
+    private fun browseApk(app: AppItem) {
+        Thread {
+            try {
+                val zip = ZipFile(app.info.sourceDir)
+                val entries = zip.entries().toList().filter { !it.isDirectory }.map { it.name }.sorted()
+                zip.close()
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("${app.label} (${entries.size} files)")
+                        .setItems(entries.toTypedArray()) { _, i -> extractEntry(app, entries[i]) }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                toast("Could not read APK: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun extractEntry(app: AppItem, entry: String) {
+        Thread {
+            try {
+                ZipFile(app.info.sourceDir).use { zip ->
+                    val e = zip.getEntry(entry)
+                    val dir = entry.substringBeforeLast('/', "")
+                    val rel = "Download/AppBackups/${app.info.packageName}" + if (dir.isEmpty()) "" else "/$dir"
+                    zip.getInputStream(e).use { input -> saveToDownloads(rel, entry.substringAfterLast('/'), input) }
+                }
+                toast("Saved to Download/AppBackups/${app.info.packageName}")
+            } catch (e: Exception) {
+                toast("Extract failed: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun saveToDownloads(relPath: String, name: String, input: java.io.InputStream) {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.RELATIVE_PATH, relPath)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("could not create file")
+        contentResolver.openOutputStream(uri)!!.use { input.copyTo(it) }
+    }
+
+    /** Asks for access to Android/<kind>/<package>. Android 13+ refuses this for other apps. */
+    private fun pickFolder(app: AppItem, kind: String) {
+        pendingApp = app
+        pendingKind = kind
+        val initial = Uri.parse(
+            "content://com.android.externalstorage.documents/document/primary%3AAndroid%2F$kind%2F${app.info.packageName}"
+        )
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+        try {
+            startActivityForResult(intent, 1)
+        } catch (e: Exception) {
+            toast("Can't open the folder picker: ${e.message}")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val tree = data?.data
+        val app = pendingApp
+        if (requestCode != 1 || resultCode != RESULT_OK || tree == null || app == null) return
+        toast("Copying…")
+        Thread {
+            try {
+                val root = DocumentsContract.getTreeDocumentId(tree)
+                val n = copyTree(tree, root, "Download/AppBackups/${app.info.packageName}/${pendingKind}")
+                toast("Copied $n files to Download/AppBackups/${app.info.packageName}/${pendingKind}")
+            } catch (e: Exception) {
+                toast("Copy failed: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun copyTree(tree: Uri, docId: String, rel: String): Int {
+        var count = 0
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val items = mutableListOf<Triple<String, String, String>>()
+        contentResolver.query(children, cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) items.add(Triple(c.getString(0), c.getString(1), c.getString(2)))
+        }
+        for ((id, name, mime) in items) {
+            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                count += copyTree(tree, id, "$rel/$name")
+            } else {
+                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                contentResolver.openInputStream(uri)?.use { saveToDownloads(rel, name, it) }
+                count++
+            }
+        }
+        return count
+    }
+
+    private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
 
     private fun runBackup(app: AppItem) {
         Toast.makeText(this, "Backing up ${app.label}…", Toast.LENGTH_SHORT).show()
