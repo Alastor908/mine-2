@@ -3,3 +3,5 @@ build/
 local.properties
 *.iml
 .idea/
+app/src/main/assets/wallpapers/
+NeonScreen-v2.4-with-photos.apk

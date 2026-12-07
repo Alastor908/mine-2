@@ -21,7 +21,9 @@ import android.content.res.ColorStateList
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.CheckBox
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -155,9 +157,10 @@ class MainActivity : Activity() {
         val thumbs = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(LinearLayout(this@MainActivity).apply {
-                WallpaperArt.names.forEachIndexed { i, name ->
+                (0 until Wallpapers.count).forEach { i ->
+                    val name = Wallpapers.name(i)
                     val tw = dp(96); val th = dp(170)
-                    val bmp = WallpaperArt.render(i, tw, th)
+                    val bmp = Wallpapers.render(this@MainActivity, i, tw, th)
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER_HORIZONTAL
@@ -177,11 +180,63 @@ class MainActivity : Activity() {
             })
         }
 
+        val auto = Wallpapers.prefs(this)
+        val intervals = listOf("15 minutes" to 15, "1 hour" to 60, "6 hours" to 360, "1 day" to 1440)
+        val targets = listOf("Home screen", "Lock screen", "Both")
+        fun pill(label: String, onClick: (Button) -> Unit) = Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(textMain)
+            background = rounded(Color.parseColor("#262D4D"), 12, violet)
+            setOnClickListener { onClick(this) }
+        }
+        fun intervalText() = "Change every: " + (intervals.firstOrNull { it.second == auto.getInt("minutes", 60) }?.first ?: "1 hour")
+        val autoSwitch = Switch(this).apply {
+            text = "Change wallpaper automatically"
+            textSize = 16f
+            setTextColor(textMain)
+            isChecked = auto.getBoolean("enabled", false)
+            setOnCheckedChangeListener { _, on ->
+                auto.edit().putBoolean("enabled", on).apply()
+                Wallpapers.reschedule(this@MainActivity)
+            }
+        }
+        val intervalBtn = pill(intervalText()) { b ->
+            AlertDialog.Builder(this).setTitle("Change every")
+                .setItems(intervals.map { it.first }.toTypedArray()) { _, i ->
+                    auto.edit().putInt("minutes", intervals[i].second).apply()
+                    b.text = intervalText()
+                    Wallpapers.reschedule(this)
+                }.show()
+        }
+        val targetBtn = pill("On: " + targets[auto.getInt("target", 2)]) { b ->
+            AlertDialog.Builder(this).setTitle("Change wallpaper on")
+                .setItems(targets.toTypedArray()) { _, i ->
+                    auto.edit().putInt("target", i).apply()
+                    b.text = "On: " + targets[i]
+                }.show()
+        }
+        val onlyPics = CheckBox(this).apply {
+            text = "Only use my 4 photos"
+            setTextColor(textMain)
+            buttonTintList = ColorStateList.valueOf(cyan)
+            isChecked = auto.getBoolean("onlyPics", false)
+            setOnCheckedChangeListener { _, on -> auto.edit().putBoolean("onlyPics", on).putInt("idx", 0).apply() }
+        }
+        val changeNow = pill("Change now") {
+            Thread {
+                val msg = try { Wallpapers.applyNext(this); "Wallpaper changed" } catch (e: Exception) { "Couldn't change: ${e.message}" }
+                runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+            }.start()
+        }
+        fun gap(v: View) = v.also { it.layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) } }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(banner)
             addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
             addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
+            addView(section("AUTO-CHANGE", autoSwitch, gap(intervalBtn), gap(targetBtn), onlyPics, gap(changeNow)))
             addView(section("MUSIC WIDGET", TextView(this@MainActivity).apply {
                 text = "Long-press your home screen, tap Widgets, and add \"Neon Screen\" to control the music playing in the background."
                 setTextColor(textDim)
@@ -246,9 +301,7 @@ class MainActivity : Activity() {
     /** Renders a built-in design at full screen size and sets it as the wallpaper. */
     private fun applyArt(style: Int) {
         chooseTarget { flags ->
-            val dm = resources.displayMetrics
-            val bmp: Bitmap = WallpaperArt.render(style, dm.widthPixels, dm.heightPixels)
-            WallpaperManager.getInstance(this).setBitmap(bmp, null, true, flags)
+            Wallpapers.apply(this, style, flags)
         }
     }
 
