@@ -16,6 +16,8 @@ import android.widget.ImageView
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import androidx.core.content.FileProvider
+import java.io.File
 import android.view.View
 import android.content.res.ColorStateList
 import android.widget.Button
@@ -37,6 +39,7 @@ class MainActivity : Activity() {
 
     private lateinit var banner: LinearLayout
     private lateinit var brightnessLabel: TextView
+    private lateinit var rpcsxButton: Button
     private lateinit var brightnessBar: SeekBar
     private lateinit var timeoutLabel: TextView
     private var updating = false
@@ -236,6 +239,8 @@ class MainActivity : Activity() {
             addView(banner)
             addView(gradientButton("OPEN PS REMOTE PLAY") { openRemotePlay() },
                 LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
+            addView(gradientButton(rpcsxLabel()) { openOrInstallRpcsx() }.also { rpcsxButton = it },
+                LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
             addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
             addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
             addView(section("AUTO-CHANGE", autoSwitch, gap(intervalBtn), gap(targetBtn), onlyPics, gap(changeNow)))
@@ -270,6 +275,7 @@ class MainActivity : Activity() {
     /** Reads the current system values into the controls. */
     private fun refresh() {
         updating = true
+        rpcsxButton.text = rpcsxLabel()
         banner.visibility = if (Settings.System.canWrite(this)) View.GONE else View.VISIBLE
         val b = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
         brightnessBar.progress = b
@@ -280,6 +286,33 @@ class MainActivity : Activity() {
     }
 
     /** Opens PlayStation Remote Play, or its Play Store page if it isn't installed. */
+    private fun isRpcsxInstalled() =
+        try { packageManager.getPackageInfo("net.rpcsx", 0); true } catch (e: Exception) { false }
+
+    private fun rpcsxLabel() = if (isRpcsxInstalled()) "OPEN RPCSX" else "INSTALL RPCSX"
+
+    /** Opens RPCSX if it's installed; otherwise installs the copy bundled in this app. */
+    private fun openOrInstallRpcsx() {
+        if (isRpcsxInstalled()) {
+            val launch = packageManager.getLaunchIntentForPackage("net.rpcsx")
+            if (launch != null) { startActivity(launch); return }
+        }
+        try {
+            val dir = File(cacheDir, "installers").apply { mkdirs() }
+            val out = File(dir, "rpcsx.apk")
+            assets.open("bundled/rpcsx.apk").use { input -> out.outputStream().use { input.copyTo(it) } }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", out)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't start the install: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openRemotePlay() {
         val pkg = "com.playstation.remoteplay"
         val launch = packageManager.getLaunchIntentForPackage(pkg)
