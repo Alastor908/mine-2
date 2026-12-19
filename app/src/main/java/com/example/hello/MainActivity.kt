@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.FrameLayout
@@ -63,6 +64,16 @@ class MainActivity : Activity() {
             setOnClickListener { showBackground(Wallpapers.nextIndex(this@MainActivity)) }
         }
 
+        val libraryBtn = Button(this).apply {
+            text = "OPEN APP LIBRARY"
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(violet, cyan))
+                .apply { cornerRadius = dp(16).toFloat() }
+            elevation = dp(8).toFloat()
+            setOnClickListener { startActivity(Intent(this@MainActivity, LibraryActivity::class.java)) }
+        }
+
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(card, 18, Color.parseColor("#2A3158"))
@@ -91,6 +102,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
             addView(title)
             addView(subtitle, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(24) })
+            addView(libraryBtn, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(16) })
             addView(panel, LinearLayout.LayoutParams(-1, -2))
         }
 
