@@ -4,27 +4,22 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.WallpaperManager
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.Bitmap
-import android.graphics.Outline
-import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.view.ViewOutlineProvider
+import android.widget.CheckBox
+import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
-import android.os.Bundle
-import android.provider.Settings
-import android.view.Gravity
-import androidx.core.content.FileProvider
-import java.io.File
-import android.view.View
-import android.content.res.ColorStateList
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.CheckBox
-import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -36,13 +31,6 @@ class MainActivity : Activity() {
     private val card = Color.parseColor("#1B2038")
     private val textMain = Color.parseColor("#EAF0FF")
     private val textDim = Color.parseColor("#8A94B8")
-
-    private lateinit var banner: LinearLayout
-    private lateinit var brightnessLabel: TextView
-    private lateinit var rpcsxButton: Button
-    private lateinit var brightnessBar: SeekBar
-    private lateinit var timeoutLabel: TextView
-    private var updating = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -88,64 +76,9 @@ class MainActivity : Activity() {
             setShadowLayer(24f, 0f, 0f, cyan)
         }
         val subtitle = TextView(this).apply {
-            text = "Tune your display."
+            text = "Wallpapers for your screen."
             textSize = 14f
             setTextColor(textDim)
-        }
-
-        banner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Color.parseColor("#3A2A10"), 18, Color.parseColor("#FFB300"))
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            addView(TextView(this@MainActivity).apply {
-                text = "Allow \"Modify system settings\" so this app can change brightness, timeout and rotation."
-                setTextColor(textMain)
-            })
-            addView(gradientButton("GRANT ACCESS") {
-                startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
-            }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(10) })
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
-        }
-
-        brightnessLabel = TextView(this).apply { setTextColor(textMain); textSize = 16f; setPadding(0, dp(8), 0, 0) }
-        brightnessBar = SeekBar(this).apply {
-            max = 255
-            progressTintList = ColorStateList.valueOf(cyan)
-            thumbTintList = ColorStateList.valueOf(cyan)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
-                    val v = p.coerceAtLeast(5)
-                    brightnessLabel.text = "Brightness: ${v * 100 / 255}%"
-                    if (fromUser && !updating) withWrite {
-                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
-                            Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, v)
-                    }
-                }
-                override fun onStartTrackingTouch(s: SeekBar) {}
-                override fun onStopTrackingTouch(s: SeekBar) {}
-            })
-        }
-
-        timeoutLabel = TextView(this).apply { setTextColor(textMain); textSize = 16f; setPadding(0, dp(8), 0, dp(8)) }
-        val presets = listOf("15s" to 15_000, "30s" to 30_000, "1m" to 60_000, "2m" to 120_000, "5m" to 300_000, "10m" to 600_000)
-        val timeoutRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            presets.forEach { (label, ms) ->
-                addView(Button(this@MainActivity).apply {
-                    text = label
-                    isAllCaps = false
-                    textSize = 13f
-                    setTextColor(textMain)
-                    background = rounded(Color.parseColor("#262D4D"), 12, violet)
-                    minWidth = 0; minimumWidth = 0
-                    setPadding(0, 0, 0, 0)
-                    setOnClickListener { withWrite {
-                        Settings.System.putInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, ms)
-                        refresh()
-                    } }
-                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(4) })
-            }
         }
 
         val wallpaperText = TextView(this).apply {
@@ -236,19 +169,7 @@ class MainActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(banner)
-            addView(gradientButton("OPEN PS REMOTE PLAY") { openRemotePlay() },
-                LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
-            addView(gradientButton(rpcsxLabel()) { openOrInstallRpcsx() }.also { rpcsxButton = it },
-                LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(14) })
-            addView(section("BRIGHTNESS", brightnessLabel, brightnessBar))
-            addView(section("SCREEN TIMEOUT", timeoutLabel, timeoutRow))
             addView(section("AUTO-CHANGE", autoSwitch, gap(intervalBtn), gap(targetBtn), onlyPics, gap(changeNow)))
-            addView(section("MUSIC WIDGET", TextView(this@MainActivity).apply {
-                text = "Long-press your home screen, tap Widgets, and add \"Neon Screen\" to control the music playing in the background."
-                setTextColor(textDim)
-                setPadding(0, dp(8), 0, 0)
-            }))
             addView(section("WALLPAPER", wallpaperText, thumbs, wallpaperBtn.also {
                 it.layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) }
             }))
@@ -265,78 +186,6 @@ class MainActivity : Activity() {
                 addView(content)
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         })
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refresh()
-    }
-
-    /** Reads the current system values into the controls. */
-    private fun refresh() {
-        updating = true
-        rpcsxButton.text = rpcsxLabel()
-        banner.visibility = if (Settings.System.canWrite(this)) View.GONE else View.VISIBLE
-        val b = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-        brightnessBar.progress = b
-        brightnessLabel.text = "Brightness: ${b * 100 / 255}%"
-        val t = Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, 30_000)
-        timeoutLabel.text = "Turns off after " + if (t < 60_000) "${t / 1000} seconds" else "${t / 60_000} minute(s)"
-        updating = false
-    }
-
-    /** Opens PlayStation Remote Play, or its Play Store page if it isn't installed. */
-    private fun isRpcsxInstalled() =
-        try { packageManager.getPackageInfo("net.rpcsx", 0); true } catch (e: Exception) { false }
-
-    private fun rpcsxLabel() = if (isRpcsxInstalled()) "OPEN RPCSX" else "INSTALL RPCSX"
-
-    /** Opens RPCSX if it's installed; otherwise installs the copy bundled in this app. */
-    private fun openOrInstallRpcsx() {
-        if (isRpcsxInstalled()) {
-            val launch = packageManager.getLaunchIntentForPackage("net.rpcsx")
-            if (launch != null) { startActivity(launch); return }
-        }
-        try {
-            val dir = File(cacheDir, "installers").apply { mkdirs() }
-            val out = File(dir, "rpcsx.apk")
-            assets.open("bundled/rpcsx.apk").use { input -> out.outputStream().use { input.copyTo(it) } }
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", out)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Couldn't start the install: ${e.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun openRemotePlay() {
-        val pkg = "com.playstation.remoteplay"
-        val launch = packageManager.getLaunchIntentForPackage(pkg)
-        try {
-            if (launch != null) startActivity(launch)
-            else {
-                Toast.makeText(this, "PS Remote Play isn't installed - opening the Play Store", Toast.LENGTH_LONG).show()
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))) }
-                catch (e: Exception) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg"))) }
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Couldn't open it: ${e.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun withWrite(block: () -> Unit): Unit? {
-        if (!Settings.System.canWrite(this)) {
-            Toast.makeText(this, "Grant access first", Toast.LENGTH_SHORT).show()
-            refresh()
-            return null
-        }
-        return try { block() } catch (e: Exception) {
-            Toast.makeText(this, "Couldn't change that: ${e.message}", Toast.LENGTH_LONG).show(); null
-        }
     }
 
     @Deprecated("Deprecated in Java")
