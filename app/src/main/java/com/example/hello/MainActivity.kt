@@ -34,6 +34,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveMode()
 
         val title = TextView(this).apply {
             text = "NEON SCREEN"
@@ -124,5 +125,9 @@ class MainActivity : Activity() {
         val dm = resources.displayMetrics
         bgImage.setImageBitmap(Wallpapers.render(this, index, dm.widthPixels, dm.heightPixels))
         counterLabel.text = "Photo ${index + 1} of ${Wallpapers.count}"
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveMode()
     }
 }

@@ -67,6 +67,7 @@ class LibraryActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableImmersiveMode()
 
         val back = TextView(this).apply {
             text = "‹"
@@ -237,5 +238,9 @@ class LibraryActivity : Activity() {
                 addView(label, LinearLayout.LayoutParams(-1, -2))
             }
         }
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveMode()
     }
 }
